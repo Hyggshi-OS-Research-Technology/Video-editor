@@ -364,6 +364,10 @@ void PlaybackController::renderFrameAt(Ticks t) {
         try {
             GLLayer layer;
             layer.transform = activeClip->transformAt(t);
+            layer.canvasW = m_project->timeline().videoWidth > 0
+                ? m_project->timeline().videoWidth : 1920;
+            layer.canvasH = m_project->timeline().videoHeight > 0
+                ? m_project->timeline().videoHeight : 1080;
             layer.opacity = activeClip->opacityAt(t) * visLayer.weight;
             layer.blendMode = activeClip->blendMode;
             // Clip's own effects PLUS the stacks of every Effect Layer
@@ -408,6 +412,10 @@ void PlaybackController::renderFrameAt(Ticks t) {
                 // ready, then its upload/pump timer causes the next frame to
                 // appear without another timeline seek.
                 layer.cachedAssetId = activeClip->assetId;
+                // Show the imported thumbnail immediately instead of leaving
+                // the canvas black while the full-resolution texture loads.
+                // This also gives the software renderer a usable image layer.
+                layer.fallbackImage = asset->thumbnail;
             } else if (activeClip->type == ClipType::Video) {
                 // ━━━ VIDEO CLIP: decode per-frame (unchanged from before) ━━━
                 if (remainingDecodeBudget <= 0) {

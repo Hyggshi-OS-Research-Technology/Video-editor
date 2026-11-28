@@ -7,6 +7,9 @@
 class QPushButton;
 class QSlider;
 class QLabel;
+class QToolButton;
+class QHBoxLayout;
+class QDialog;
 class QResizeEvent;
 
 namespace hc {
@@ -34,10 +37,12 @@ public:
 
     // Show/hide the bounding-box overlay for the currently selected clip.
     // srcW/srcH = source media pixel dimensions.
-    void setSelectedTransform(const Transform& t, int srcW, int srcH);
+    void setSelectedTransform(const Transform& t, int srcW, int srcH,
+                              int canvasW = 1920, int canvasH = 1080);
     // Update overlay transform without changing clip selection.
     void updateOverlayTransform(const Transform& t);
     void clearTransformOverlay();
+    void setCanvasSize(int width, int height);
 
 public slots:
     void setPlaying(bool playing);
@@ -69,8 +74,13 @@ protected:
 private:
     void relayoutOverlays();
     void updateTimeLabel(hc::Ticks t);
+    void setPreviewScale(double scale);
+    void toggleFullscreenPreview();
 
     GLVideoWidget*    m_gl;
+    QHBoxLayout*      m_glRow = nullptr;
+    QToolButton*      m_zoomButton = nullptr;
+    QDialog*          m_fullscreenDialog = nullptr;
     TransformOverlay* m_transformOverlay = nullptr;
     AudioMeterWidget* m_audioMeter = nullptr;
     QPushButton*      m_playBtn;
@@ -82,6 +92,8 @@ private:
     Ticks             m_currentTime = 0;
     bool              m_playing = false;
     bool              m_sliderBeingDragged = false;
+    int               m_canvasWidth = 1920;
+    int               m_canvasHeight = 1080;
     // Throttles scrub seeks to ~40/s so a fast lever drag doesn't storm the
     // decoder with one synchronous frame per pixel and stall the UI thread.
     QElapsedTimer     m_scrubThrottle;

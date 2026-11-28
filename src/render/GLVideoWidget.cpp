@@ -634,7 +634,9 @@ void GLVideoWidget::destroyLayerTextures(GpuLayer& layer) {
     layer.tiled = false;
     layer.tileSize = 0;
     layer.texWidth = layer.texHeight = 0;
-    layer.canvasW = layer.canvasH = 0;
+    // Canvas dimensions belong to the timeline layer, not to its texture
+    // resources. Keep them intact when swapping a thumbnail for the cached
+    // full-resolution image so the image stays fitted to the project frame.
     layer.hasFrame = false;
     layer.usesCache = false;
 }
@@ -699,6 +701,7 @@ void GLVideoWidget::uploadPendingLayers() {
         gpu.opacity = layers[i].opacity;
         gpu.blendMode = layers[i].blendMode;
         gpu.effects = layers[i].effects;
+        gpu.fallbackImage = layers[i].fallbackImage;
         gpu.isText = layers[i].isText;
         gpu.isCanvasFill = layers[i].isCanvasFill;
         gpu.overlayColor = layers[i].overlayColor;
@@ -713,6 +716,9 @@ void GLVideoWidget::uploadPendingLayers() {
                 gpu.hasFrame = true;
             } else if (layers[i].frame.isValid()) {
                 gpu.cpuImage = convertYuvToRgb(layers[i].frame);
+                gpu.hasFrame = true;
+            } else if (!layers[i].fallbackImage.isNull()) {
+                gpu.cpuImage = layers[i].fallbackImage;
                 gpu.hasFrame = true;
             } else {
                 gpu.cpuImage = QImage();
@@ -794,12 +800,22 @@ void GLVideoWidget::uploadPendingLayers() {
                 gpu.cachedAssetId = layers[i].cachedAssetId;
             }
             bindCachedLayer(gpu);
+            if (!gpu.hasFrame && !layers[i].fallbackImage.isNull()) {
+                gpu.cachedAssetId = layers[i].cachedAssetId;
+                uploadRgbaLayer(gpu, layers[i].fallbackImage);
+            }
         } else if (layers[i].frame.isValid()) {
             gpu.cachedAssetId.clear();
             uploadLayer(gpu, layers[i].frame);
         } else {
             gpu.hasFrame = false;
         }
+
+        // Resource replacement helpers may clear cached texture dimensions;
+        // restore the project canvas after handling the layer so renderLayer
+        // always fits media inside the actual project frame (not the widget).
+        gpu.canvasW = layers[i].canvasW;
+        gpu.canvasH = layers[i].canvasH;
     }
 }
 
@@ -810,6 +826,32 @@ QVector2D GLVideoWidget::fitFor(int sourceW, int sourceH) const {
     const float sourceAspect = static_cast<float>(sourceW) / static_cast<float>(sourceH);
     if (sourceAspect > widgetAspect) return {1.0f, widgetAspect / sourceAspect};
     return {sourceAspect / widgetAspect, 1.0f};
+}
+
+QVector2D GLVideoWidget::canvasFitFor(int canvasW, int canvasH) const {
+    QVector2D fit = fitFor(canvasW, canvasH);
+    if (m_viewScale <= 0.0 || canvasW <= 0 || canvasH <= 0 || width() <= 0 || height() <= 0) {
+        return fit;
+    }
+    const double fitPixelsPerSourcePixel = std::min(
+        static_cast<double>(width()) / canvasW,
+        static_cast<double>(height()) / canvasH);
+    if (fitPixelsPerSourcePixel <= 0.0) return fit;
+    const float zoom = static_cast<float>(m_viewScale / fitPixelsPerSourcePixel);
+    return {fit.x() * zoom, fit.y() * zoom};
+}
+
+QVector2D GLVideoWidget::fitMediaInCanvas(int sourceW, int sourceH, int canvasW, int canvasH) const {
+    if (sourceW <= 0 || sourceH <= 0 || canvasW <= 0 || canvasH <= 0) return {1.0f, 1.0f};
+    const float sourceAspect = static_cast<float>(sourceW) / static_cast<float>(sourceH);
+    const float canvasAspect = static_cast<float>(canvasW) / static_cast<float>(canvasH);
+    if (sourceAspect > canvasAspect) return {1.0f, canvasAspect / sourceAspect};
+    return {sourceAspect / canvasAspect, 1.0f};
+}
+
+void GLVideoWidget::setViewScale(double scale) {
+    m_viewScale = (scale <= 0.0) ? 0.0 : std::clamp(scale, 0.25, 2.0);
+    update();
 }
 
 void setEffectUniforms(QOpenGLShaderProgram* prog, const std::vector<Effect>& effects) {
@@ -934,7 +976,11 @@ void GLVideoWidget::renderCachedTiledLayer(const GpuLayer& layer) {
     prog->bind();
     m_vao.bind();
     const float aspect = static_cast<float>(width()) / static_cast<float>(height());
-    prog->setUniformValue("uFit", fitFor(layer.texWidth, layer.texHeight));
+    const QVector2D canvasFit = canvasFitFor(layer.canvasW, layer.canvasH);
+    const QVector2D mediaFit = fitMediaInCanvas(layer.texWidth, layer.texHeight,
+                                               layer.canvasW, layer.canvasH);
+    const QVector2D layerFit(canvasFit.x() * mediaFit.x(), canvasFit.y() * mediaFit.y());
+    prog->setUniformValue("uFit", layerFit);
     prog->setUniformValue("uScale", QVector2D(static_cast<float>(layer.transform.scaleX), static_cast<float>(layer.transform.scaleY)));
     prog->setUniformValue("uRotationDeg", static_cast<float>(layer.transform.rotationDeg));
     prog->setUniformValue("uAspect", aspect);
@@ -950,7 +996,7 @@ void GLVideoWidget::renderCachedTiledLayer(const GpuLayer& layer) {
     const int rows = (layer.texHeight + layer.tileSize - 1) / layer.tileSize;
     const double rad = layer.transform.rotationDeg * M_PI / 180.0;
     const double c = std::cos(rad), s = std::sin(rad);
-    const QVector2D fit = fitFor(layer.texWidth, layer.texHeight);
+    const QVector2D fit = layerFit;
 
     glActiveTexture(GL_TEXTURE0);
     applyBlendMode(layer.blendMode);
@@ -1015,13 +1061,16 @@ void GLVideoWidget::renderLayer(const GpuLayer& layer) {
     if (layer.isCanvasFill && layer.canvasW > 0 && layer.canvasH > 0) {
         // Full-canvas solid colour overlay: a 1×1 texture stretched across
         // the whole canvas (tileScale stays 1,1 — the colour is uniform).
-        fit = fitFor(layer.canvasW, layer.canvasH);
+        fit = canvasFitFor(layer.canvasW, layer.canvasH);
     } else if (layer.isText && layer.canvasW > 0 && layer.canvasH > 0) {
         tileScale = QVector2D(static_cast<float>(layer.texWidth) / static_cast<float>(layer.canvasW),
                               static_cast<float>(layer.texHeight) / static_cast<float>(layer.canvasH));
-        fit = fitFor(layer.canvasW, layer.canvasH);
+        fit = canvasFitFor(layer.canvasW, layer.canvasH);
     } else {
-        fit = fitFor(displayW, displayH);
+        const QVector2D canvasFit = canvasFitFor(layer.canvasW, layer.canvasH);
+        const QVector2D mediaFit = fitMediaInCanvas(displayW, displayH,
+                                                   layer.canvasW, layer.canvasH);
+        fit = {canvasFit.x() * mediaFit.x(), canvasFit.y() * mediaFit.y()};
     }
 
     prog->setUniformValue("uFit", fit);
@@ -1074,40 +1123,37 @@ void GLVideoWidget::paintCpuFallback() {
         p.save();
         p.setOpacity(std::clamp(layer.opacity, 0.0, 1.0));
 
+        const int canvasW = layer.canvasW > 0 ? layer.canvasW : 1920;
+        const int canvasH = layer.canvasH > 0 ? layer.canvasH : 1080;
+        const qreal fitScale = std::min(static_cast<qreal>(w) / canvasW,
+                                        static_cast<qreal>(h) / canvasH);
+        const qreal canvasScale = m_viewScale > 0.0 ? m_viewScale : fitScale;
+        const qreal canvasDrawW = canvasW * canvasScale;
+        const qreal canvasDrawH = canvasH * canvasScale;
+        const QRectF canvasRect((w - canvasDrawW) / 2.0, (h - canvasDrawH) / 2.0,
+                                canvasDrawW, canvasDrawH);
+
         // Solid full-canvas colour overlay (dip-to-color transition).
         if (layer.isCanvasFill) {
-            p.fillRect(rect(), layer.overlayColor.isValid() ? layer.overlayColor : QColor(0, 0, 0));
+            p.fillRect(canvasRect, layer.overlayColor.isValid() ? layer.overlayColor : QColor(0, 0, 0));
             p.restore();
             continue;
         }
 
-        const qreal cx = w / 2.0 + layer.transform.x * (w / 2.0);
-        const qreal cy = h / 2.0 + layer.transform.y * (h / 2.0);
+        const qreal cx = canvasRect.center().x() + layer.transform.x * (canvasDrawW / 2.0);
+        const qreal cy = canvasRect.center().y() + layer.transform.y * (canvasDrawH / 2.0);
 
         qreal drawW = img.width();
         qreal drawH = img.height();
 
-        if (layer.isText && layer.canvasW > 0 && layer.canvasH > 0) {
-            const qreal widgetAspect = static_cast<qreal>(w) / h;
-            const qreal canvasAspect = static_cast<qreal>(layer.canvasW) / layer.canvasH;
-            qreal fitScale = (canvasAspect > widgetAspect)
-                ? (static_cast<qreal>(w) / layer.canvasW)
-                : (static_cast<qreal>(h) / layer.canvasH);
-            drawW = img.width() * fitScale * std::abs(layer.transform.scaleX);
-            drawH = img.height() * fitScale * std::abs(layer.transform.scaleY);
+        if (layer.isText) {
+            drawW = img.width() * canvasScale * std::abs(layer.transform.scaleX);
+            drawH = img.height() * canvasScale * std::abs(layer.transform.scaleY);
         } else {
-            const qreal widgetAspect = static_cast<qreal>(w) / h;
-            const qreal imgAspect = static_cast<qreal>(img.width()) / img.height();
-            qreal baseW, baseH;
-            if (imgAspect > widgetAspect) {
-                baseW = w;
-                baseH = w / imgAspect;
-            } else {
-                baseH = h;
-                baseW = h * imgAspect;
-            }
-            drawW = baseW * std::abs(layer.transform.scaleX);
-            drawH = baseH * std::abs(layer.transform.scaleY);
+            const qreal mediaFit = std::min(canvasDrawW / std::max(1, img.width()),
+                                            canvasDrawH / std::max(1, img.height()));
+            drawW = img.width() * mediaFit * std::abs(layer.transform.scaleX);
+            drawH = img.height() * mediaFit * std::abs(layer.transform.scaleY);
         }
 
         // Wipe reveal: clip the layer's own display box (unrotated, widget
@@ -1164,6 +1210,17 @@ void GLVideoWidget::paintGL() {
 
     if (m_textureCache) m_textureCache->pumpUploads(2);
     uploadPendingLayers();
+    // An image layer can first be shown from its thumbnail while the full
+    // source is decoded. Promote it to the full-resolution cached texture as
+    // soon as that asynchronous upload completes, without requiring another
+    // seek or a new setLayers() call.
+    if (m_textureCache) {
+        for (auto& layer : m_gpuLayers) {
+            if (!layer.cachedAssetId.isEmpty() && m_textureCache->contains(layer.cachedAssetId)) {
+                bindCachedLayer(layer);
+            }
+        }
+    }
     ensureSceneFbo();
 
     if (m_textureCache && m_textureCache->hasPendingWork()) {

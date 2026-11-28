@@ -21,6 +21,7 @@ class TextureCache;
 struct GLLayer {
     VideoFrame frame;
     QImage rgbaImage;           // for text or dynamic raster layers
+    QImage fallbackImage;       // immediate low-res preview while cached media loads
     Transform transform;
     double opacity = 1.0;
     BlendMode blendMode = BlendMode::Normal;
@@ -61,6 +62,10 @@ public:
     void setFrame(const VideoFrame& frame);
     void setLayers(const std::vector<GLLayer>& layers);
     void clearFrame();
+    // View-only zoom: 0 means fit the whole project canvas, otherwise the
+    // canvas is shown at the requested source-pixel scale (0.25 .. 2.0).
+    void setViewScale(double scale);
+    double viewScale() const { return m_viewScale; }
     void setTextureCache(TextureCache* cache) { m_textureCache = cache; }
 
     bool isGpuAvailable() const { return m_gpuAvailable; }
@@ -112,6 +117,7 @@ private:
         bool useBt709 = false;
         // CPU fallback copy of decoded/rasterized image
         QImage cpuImage;
+        QImage fallbackImage;
     };
 
     struct CachedTextTexture {
@@ -136,6 +142,8 @@ private:
     void renderCachedTiledLayer(const GpuLayer& layer);
     void applyBlendMode(BlendMode mode);
     QVector2D fitFor(int sourceW, int sourceH) const;
+    QVector2D canvasFitFor(int canvasW, int canvasH) const;
+    QVector2D fitMediaInCanvas(int sourceW, int sourceH, int canvasW, int canvasH) const;
 
     void paintCpuFallback();
     static QImage convertYuvToRgb(const VideoFrame& frame);
@@ -163,6 +171,7 @@ private:
     // CPU fallback mode
     bool m_gpuAvailable = true;
     bool m_forceCpuFallback = false;
+    double m_viewScale = 0.0; // 0 = Fit, otherwise fraction of native pixel size
 };
 
 } // namespace hc

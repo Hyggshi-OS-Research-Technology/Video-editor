@@ -27,7 +27,9 @@ public:
     // Call when a clip is selected. srcW/srcH are the source media dimensions
     // (used to compute the natural aspect ratio inside the frame, matching the
     // GL renderer's letterboxed-fit behaviour). Pass 0/0 to hide the overlay.
-    void setSelectedClip(const Transform& transform, int srcW, int srcH);
+    void setSelectedClip(const Transform& transform, int srcW, int srcH,
+                         int canvasW = 1920, int canvasH = 1080, double viewScale = 0.0);
+    void setView(int canvasW, int canvasH, double viewScale);
 
     // Update the transform without changing the selected clip (e.g. spinbox
     // changed while this overlay is visible). Does NOT emit transformChanged.
@@ -89,6 +91,8 @@ private:
     Transform m_transform;          // current transform being edited
     Transform m_startTransform;     // transform at drag start
     int      m_srcW = 0, m_srcH = 0;
+    int      m_canvasW = 1920, m_canvasH = 1080;
+    double   m_viewScale = 0.0;
     int      m_frameW = 1, m_frameH = 1;
 
     // Corners and edge mid-points in widget pixels (recomputed each paint).
@@ -114,6 +118,7 @@ private:
     double naturalAspect() const;
     // Pixel size of one "unit" in each axis at identity transform.
     void naturalFitPx(double& outW, double& outH) const;
+    QRectF canvasRect() const;
 };
 
 } // namespace hc

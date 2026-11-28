@@ -1,4 +1,5 @@
 #include "ExportDialog.h"
+#include "../i18n/LanguageManager.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>

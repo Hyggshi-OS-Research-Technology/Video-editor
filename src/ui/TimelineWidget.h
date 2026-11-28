@@ -171,7 +171,7 @@ private:
     double m_pixelsPerSecond = 60.0;
     int m_trackHeight = 56;         // effective per-track row height, recomputed by recomputeTrackHeight()
     static constexpr int kMinTrackHeight = 32; // floor: below this we scroll instead of shrinking further
-    static constexpr int kMaxTrackHeight = 800; // allow tracks to scale up freely when timeline is expanded
+    static constexpr int kMaxTrackHeight = 88; // keep sparse timelines compact; extra room stays as scrollable canvas
     int m_availableHeight = 0;      // last known viewport height from the outer scroll area, 0 = unknown yet
     int m_rulerHeight = 32;
     int m_headerWidth = 220; // left "layers" column: track badge, name + sleek control buttons

@@ -87,3 +87,6 @@ debian/hyggshicut.substvars
 
 # AppImage build outputs
 *.AppImage
+
+# NexCode IDE data
+.nexcode

@@ -173,14 +173,11 @@ MediaPoolWidget::MediaPoolWidget(Project* project, ProxyManager* proxyManager, Q
 // QStackedWidget page index (Category enum order).
 void MediaPoolWidget::buildCategoryRail() {
     m_categories = new QListWidget(this);
-    m_categories->setFixedWidth(96);
+    m_categories->setFixedWidth(104);
     m_categories->setMovement(QListView::Static);
     m_categories->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_categories->setFocusPolicy(Qt::NoFocus);
-    m_categories->setStyleSheet(
-        "QListWidget { background-color: #16161a; border: none; }"
-        "QListWidget::item { padding: 12px 6px; border-radius: 0px; }"
-        "QListWidget::item:selected { background-color: #2b5b84; color: white; font-weight: bold; }");
+    m_categories->setObjectName(QStringLiteral("mediaCategoryRail"));
 
     const QStringList keys = {
         QStringLiteral("explorer.cat.media"),
@@ -192,6 +189,7 @@ void MediaPoolWidget::buildCategoryRail() {
     for (const auto& key : keys) {
         auto* item = new QListWidgetItem(LTR(key));
         item->setTextAlignment(Qt::AlignCenter);
+        item->setSizeHint(QSize(96, 48));
         m_categories->addItem(item);
     }
     m_categories->setCurrentRow(0);
@@ -205,7 +203,7 @@ void MediaPoolWidget::buildMediaPage() {
     layout->setSpacing(6);
 
     m_mediaHeader = new QLabel(page);
-    m_mediaHeader->setStyleSheet("font-weight: 600; padding: 2px;");
+    m_mediaHeader->setObjectName(QStringLiteral("sectionHeading"));
     layout->addWidget(m_mediaHeader);
 
     m_searchEdit = new QLineEdit(page);
@@ -226,13 +224,14 @@ void MediaPoolWidget::buildMediaPage() {
     btnLayout->addWidget(m_importBtn);
 
     m_recordBtn = new QPushButton(page);
-    m_recordBtn->setStyleSheet("QPushButton { background-color: #3b2525; color: #ff7777; font-weight: bold; border-radius: 0px; padding: 4px 8px; } QPushButton:hover { background-color: #4a2e2e; color: #ff9999; }");
+    m_recordBtn->setObjectName(QStringLiteral("recordButton"));
     connect(m_recordBtn, &QPushButton::clicked, this, &MediaPoolWidget::recordScreenRequested);
     btnLayout->addWidget(m_recordBtn);
 
     layout->addLayout(btnLayout);
 
     m_mediaList = new AssetListWidget(page);
+    m_mediaList->setObjectName(QStringLiteral("assetGrid"));
     m_mediaList->setViewMode(QListView::IconMode);
     m_mediaList->setResizeMode(QListView::Adjust);
     m_mediaList->setMovement(QListView::Static);
@@ -257,7 +256,7 @@ void MediaPoolWidget::buildMediaPage() {
     layout->addWidget(m_mediaList, 1);
 
     m_mediaCount = new QLabel(page);
-    m_mediaCount->setStyleSheet("color: #888;");
+    m_mediaCount->setObjectName(QStringLiteral("mutedLabel"));
     layout->addWidget(m_mediaCount);
 
     m_stack->addWidget(page); // index 0
@@ -276,12 +275,13 @@ void MediaPoolWidget::buildSoundsPage() {
     layout->addWidget(m_importAudioBtn);
 
     auto* hint = new QLabel(page);
+    hint->setObjectName(QStringLiteral("mutedLabel"));
     hint->setWordWrap(true);
-    hint->setStyleSheet("color: #888;");
     layout->addWidget(hint);
     m_soundHint = hint;
 
     m_soundsList = new AssetListWidget(page);
+    m_soundsList->setObjectName(QStringLiteral("assetGrid"));
     m_soundsList->setViewMode(QListView::IconMode);
     m_soundsList->setResizeMode(QListView::Adjust);
     m_soundsList->setMovement(QListView::Static);
@@ -328,12 +328,13 @@ QWidget* MediaPoolWidget::makeCardList(QListWidget** outList, bool effectPage) {
     layout->setSpacing(6);
 
     auto* hint = new QLabel(page);
+    hint->setObjectName(QStringLiteral("mutedLabel"));
     hint->setWordWrap(true);
-    hint->setStyleSheet("color: #888;");
     layout->addWidget(hint);
     m_presetHints.push_back(hint);
 
     QListWidget* list = effectPage ? new EffectListWidget(page) : new QListWidget(page);
+    list->setObjectName(QStringLiteral("presetGrid"));
     if (effectPage) {
         list->setDragEnabled(true);
         list->setDragDropMode(QAbstractItemView::DragOnly);

@@ -74,8 +74,8 @@ void WindowSettingsDialog::setupUi() {
     mainLayout->setSpacing(12);
 
     m_tabWidget = new QTabWidget(this);
-    m_tabWidget->setUsesScrollButtons(false);
-    m_tabWidget->setStyleSheet("QTabBar::tab { min-width: 90px; padding: 6px 10px; font-size: 12px; }");
+    m_tabWidget->setUsesScrollButtons(true);
+    m_tabWidget->setStyleSheet("QTabBar::tab { min-width: 72px; padding: 6px 8px; font-size: 12px; }");
 
     m_tabWidget->addTab(createWindowTab(), LTR("settings.tab.window"));
     m_tabWidget->addTab(createAppearanceTab(), LTR("settings.tab.appearance"));
@@ -121,11 +121,15 @@ void WindowSettingsDialog::setupUi() {
 }
 
 QWidget* WindowSettingsDialog::createWindowTab() {
-    auto* tab = new QWidget(this);
-    auto* tabLayout = new QVBoxLayout(tab);
+    auto* tab = new QScrollArea(this);
+    tab->setWidgetResizable(true);
+    tab->setFrameShape(QFrame::NoFrame);
+    tab->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* content = new QWidget(tab);
+    auto* tabLayout = new QVBoxLayout(content);
 
     // 1. Startup & Size
-    auto* sizeGroup = new QGroupBox(LTR("windowSettings.startupGroup"), tab);
+    auto* sizeGroup = new QGroupBox(LTR("windowSettings.startupGroup"), content);
     auto* sizeForm = new QFormLayout(sizeGroup);
 
     m_startupModeCombo = new QComboBox(sizeGroup);
@@ -148,7 +152,7 @@ QWidget* WindowSettingsDialog::createWindowTab() {
     tabLayout->addWidget(sizeGroup);
 
     // 2. Behavior
-    auto* behaviorGroup = new QGroupBox(LTR("windowSettings.behaviorGroup"), tab);
+    auto* behaviorGroup = new QGroupBox(LTR("windowSettings.behaviorGroup"), content);
     auto* behaviorLayout = new QVBoxLayout(behaviorGroup);
 
     m_alwaysOnTopCheck = new QCheckBox(LTR("windowSettings.alwaysOnTop"), behaviorGroup);
@@ -161,7 +165,7 @@ QWidget* WindowSettingsDialog::createWindowTab() {
     tabLayout->addWidget(behaviorGroup);
 
     // 3. Toolbar & Status bar & Layout
-    auto* uiElementsGroup = new QGroupBox(LTR("windowSettings.uiElementsGroup"), tab);
+    auto* uiElementsGroup = new QGroupBox(LTR("windowSettings.uiElementsGroup"), content);
     auto* uiElementsLayout = new QVBoxLayout(uiElementsGroup);
 
     m_showToolbarCheck = new QCheckBox(LTR("windowSettings.showToolbar"), uiElementsGroup);
@@ -170,14 +174,19 @@ QWidget* WindowSettingsDialog::createWindowTab() {
     uiElementsLayout->addWidget(m_showStatusBarCheck);
 
     m_resetLayoutBtn = new QPushButton(LTR("windowSettings.resetLayout"), uiElementsGroup);
+    m_resetLayoutBtn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    m_resetLayoutBtn->setMinimumHeight(30);
     connect(m_resetLayoutBtn, &QPushButton::clicked, this, &WindowSettingsDialog::onResetLayoutClicked);
-    uiElementsLayout->addWidget(m_resetLayoutBtn);
+    auto* resetLayoutRow = new QHBoxLayout();
+    resetLayoutRow->addWidget(m_resetLayoutBtn);
+    resetLayoutRow->addStretch(1);
+    uiElementsLayout->addLayout(resetLayoutRow);
 
     tabLayout->addWidget(uiElementsGroup);
 
     // 4. Autosave & crash recovery. Lives here rather than in its own tab
     //    because it is window/session behaviour, next to "confirm on exit".
-    auto* autosaveGroup = new QGroupBox(LTR("settings.autosave.title"), tab);
+    auto* autosaveGroup = new QGroupBox(LTR("settings.autosave.title"), content);
     auto* autosaveLayout = new QVBoxLayout(autosaveGroup);
 
     m_autosaveEnableCheck = new QCheckBox(LTR("settings.autosave.enable"), autosaveGroup);
@@ -190,6 +199,10 @@ QWidget* WindowSettingsDialog::createWindowTab() {
                                      AutosaveManager::kMaxIntervalSec);
     m_autosaveIntervalSpin->setSingleStep(15);
     m_autosaveIntervalSpin->setSuffix(LTR("settings.autosave.seconds"));
+    m_autosaveIntervalSpin->setMinimumWidth(150);
+    m_autosaveIntervalSpin->setMaximumWidth(180);
+    m_autosaveIntervalSpin->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    m_autosaveIntervalSpin->setAlignment(Qt::AlignLeft);
     intervalRow->addWidget(m_autosaveIntervalSpin);
     intervalRow->addStretch();
     autosaveLayout->addLayout(intervalRow);
@@ -206,6 +219,7 @@ QWidget* WindowSettingsDialog::createWindowTab() {
 
     tabLayout->addWidget(autosaveGroup);
     tabLayout->addStretch();
+    tab->setWidget(content);
     return tab;
 }
 

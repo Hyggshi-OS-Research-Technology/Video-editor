@@ -10,27 +10,71 @@
 #include <QLabel>
 #include <QFont>
 #include <QResizeEvent>
+#include <QToolButton>
+#include <QMenu>
+#include <QActionGroup>
+#include <QDialog>
+#include <QStyle>
 
 namespace hc {
 
 PreviewWidget::PreviewWidget(QWidget* parent) : QWidget(parent) {
+    setObjectName(QStringLiteral("previewWorkspace"));
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
+    layout->setContentsMargins(14, 12, 14, 10);
+    layout->setSpacing(10);
 
-    auto* glRow = new QHBoxLayout();
-    glRow->setContentsMargins(0, 0, 0, 0);
-    glRow->setSpacing(4);
+    auto* previewHeader = new QHBoxLayout();
+    previewHeader->setContentsMargins(0, 0, 2, 0);
+    previewHeader->addStretch(1);
+
+    m_zoomButton = new QToolButton(this);
+    m_zoomButton->setObjectName(QStringLiteral("previewZoomButton"));
+    m_zoomButton->setText(tr("Fit"));
+    m_zoomButton->setPopupMode(QToolButton::InstantPopup);
+    auto* zoomMenu = new QMenu(m_zoomButton);
+    auto* zoomGroup = new QActionGroup(zoomMenu);
+    zoomGroup->setExclusive(true);
+    const struct { const char* label; double scale; } zoomItems[] = {
+        {"Fit", 0.0}, {"25%", 0.25}, {"50%", 0.50}, {"75%", 0.75},
+        {"100%", 1.0}, {"150%", 1.5}, {"200%", 2.0}
+    };
+    for (const auto& item : zoomItems) {
+        auto* action = zoomMenu->addAction(QString::fromLatin1(item.label));
+        action->setCheckable(true);
+        action->setChecked(item.scale == 0.0);
+        action->setData(item.scale);
+        zoomGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, action]() {
+            setPreviewScale(action->data().toDouble());
+        });
+    }
+    m_zoomButton->setMenu(zoomMenu);
+    previewHeader->addWidget(m_zoomButton);
+
+    auto* fullscreenButton = new QToolButton(this);
+    fullscreenButton->setObjectName(QStringLiteral("previewFullscreenButton"));
+    fullscreenButton->setIcon(style()->standardIcon(QStyle::SP_TitleBarMaxButton));
+    fullscreenButton->setToolTip(tr("Fullscreen preview"));
+    connect(fullscreenButton, &QToolButton::clicked,
+            this, &PreviewWidget::toggleFullscreenPreview);
+    previewHeader->addWidget(fullscreenButton);
+    layout->addLayout(previewHeader);
+
+    m_glRow = new QHBoxLayout();
+    m_glRow->setContentsMargins(0, 0, 0, 0);
+    m_glRow->setSpacing(4);
 
     m_gl = new GLVideoWidget(this);
+    m_gl->setObjectName(QStringLiteral("previewCanvas"));
     m_gl->installEventFilter(this);
     m_audioMeter = new AudioMeterWidget(this);
     m_audioMeter->setFixedWidth(32);
     m_audioMeter->setVisible(false); // Hidden by default
 
-    glRow->addWidget(m_gl, 1);
-    glRow->addWidget(m_audioMeter);
-    layout->addLayout(glRow, 1);
+    m_glRow->addWidget(m_gl, 1);
+    m_glRow->addWidget(m_audioMeter);
+    layout->addLayout(m_glRow, 1);
 
     // Transform bounding-box overlay (on top of GL surface).
     m_transformOverlay = new TransformOverlay(m_gl);
@@ -44,8 +88,11 @@ PreviewWidget::PreviewWidget(QWidget* parent) : QWidget(parent) {
     relayoutOverlays();
 
     auto* transport = new QHBoxLayout();
+    transport->setContentsMargins(4, 2, 4, 2);
+    transport->setSpacing(10);
     m_playBtn = new QPushButton(this);
-    m_playBtn->setFixedWidth(80);
+    m_playBtn->setObjectName(QStringLiteral("primaryAction"));
+    m_playBtn->setFixedWidth(94);
     connect(m_playBtn, &QPushButton::clicked, this, &PreviewWidget::playPauseClicked);
     transport->addWidget(m_playBtn);
 
@@ -77,7 +124,7 @@ PreviewWidget::PreviewWidget(QWidget* parent) : QWidget(parent) {
     transport->addWidget(m_slider, 1);
 
     m_timeLabel = new QLabel("00:00:00.000 / 00:00:00.000", this);
-    m_timeLabel->setStyleSheet("color: #ccc; font-family: monospace;");
+    m_timeLabel->setObjectName(QStringLiteral("timecodeLabel"));
     m_timeLabel->setMinimumWidth(210);
     m_timeLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     transport->addWidget(m_timeLabel);
@@ -117,10 +164,12 @@ bool PreviewWidget::isAudioMeterVisible() const {
     return m_audioMeter && m_audioMeter->isVisible();
 }
 
-void PreviewWidget::setSelectedTransform(const Transform& t, int srcW, int srcH) {
+void PreviewWidget::setSelectedTransform(const Transform& t, int srcW, int srcH,
+                                         int canvasW, int canvasH) {
     relayoutOverlays();
     if (m_transformOverlay)
-        m_transformOverlay->setSelectedClip(t, srcW, srcH);
+        m_transformOverlay->setSelectedClip(t, srcW, srcH, canvasW, canvasH,
+                                            m_gl ? m_gl->viewScale() : 0.0);
 }
 
 void PreviewWidget::updateOverlayTransform(const Transform& t) {
@@ -132,6 +181,64 @@ void PreviewWidget::updateOverlayTransform(const Transform& t) {
 void PreviewWidget::clearTransformOverlay() {
     if (m_transformOverlay)
         m_transformOverlay->clearSelection();
+}
+
+void PreviewWidget::setCanvasSize(int width, int height) {
+    m_canvasWidth = std::max(1, width);
+    m_canvasHeight = std::max(1, height);
+    if (m_transformOverlay) {
+        m_transformOverlay->setView(m_canvasWidth, m_canvasHeight,
+                                    m_gl ? m_gl->viewScale() : 0.0);
+    }
+    if (m_gl) m_gl->update();
+}
+
+void PreviewWidget::setPreviewScale(double scale) {
+    if (m_gl) m_gl->setViewScale(scale);
+    if (m_transformOverlay) {
+        m_transformOverlay->setView(m_canvasWidth, m_canvasHeight, scale);
+    }
+    if (m_zoomButton) {
+        const QString label = scale <= 0.0
+            ? tr("Fit")
+            : QStringLiteral("%1%").arg(qRound(scale * 100.0));
+        m_zoomButton->setText(label);
+        if (m_zoomButton->menu()) {
+            for (QAction* action : m_zoomButton->menu()->actions()) {
+                if (qFuzzyCompare(action->data().toDouble() + 1.0, scale + 1.0)) {
+                    action->setChecked(true);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+void PreviewWidget::toggleFullscreenPreview() {
+    if (m_fullscreenDialog) {
+        m_fullscreenDialog->close();
+        return;
+    }
+
+    auto* dialog = new QDialog(this, Qt::Window);
+    dialog->setWindowTitle(tr("Preview"));
+    dialog->setModal(false);
+    dialog->setStyleSheet(QStringLiteral("QDialog { background: #090a0b; }") );
+    auto* fullscreenLayout = new QVBoxLayout(dialog);
+    fullscreenLayout->setContentsMargins(0, 0, 0, 0);
+    m_glRow->removeWidget(m_gl);
+    fullscreenLayout->addWidget(m_gl);
+    m_fullscreenDialog = dialog;
+    connect(dialog, &QDialog::finished, this, [this, dialog](int) {
+        if (m_fullscreenDialog != dialog) return;
+        m_fullscreenDialog = nullptr;
+        m_gl->setParent(this);
+        m_glRow->addWidget(m_gl, 1);
+        dialog->deleteLater();
+        relayoutOverlays();
+    });
+    dialog->showFullScreen();
+    relayoutOverlays();
 }
 
 void PreviewWidget::setPlaying(bool playing) {

@@ -224,7 +224,8 @@ void TimelineWidget::recomputeTrackHeight()
     if (usableHeight > 0) {
         const int fitHeight = usableHeight / count;
 
-        // Tracks fill the available viewport cleanly up and down.
+        // Keep rows comfortable but bounded. Expanding two empty tracks to
+        // fill a tall dock makes the timeline look mostly like blank space.
         m_trackHeight = std::clamp(
             fitHeight,
             kMinTrackHeight,
@@ -1304,6 +1305,46 @@ void TimelineWidget::paintEvent(QPaintEvent* event) {
                 }
             }
 
+            // Video and image clips show a repeating thumbnail strip, like
+            // common NLE timelines. MediaAsset already owns a decoded source
+            // thumbnail, so painting stays cheap and works for still images
+            // as well as video assets without opening a decoder here.
+            const auto visualAsset = (clip.type == ClipType::Video || clip.type == ClipType::Image)
+                ? m_project->findAsset(clip.assetId)
+                : MediaAssetPtr{};
+            int thumbnailCaptionTop = -1;
+            if (visualAsset && !visualAsset->thumbnail.isNull() && r.width() > 12 && r.height() > 22) {
+                const int stripTop = r.top() + 1;
+                const int stripHeight = std::clamp(r.height() * 3 / 5, 18, 44);
+                const double sourceAspect = static_cast<double>(visualAsset->thumbnail.width()) /
+                                            std::max(1, visualAsset->thumbnail.height());
+                const int tileWidth = std::max(24, qRound(stripHeight * sourceAspect));
+                const int visibleLeft = std::max(r.left() + 1, dirty.left());
+                const int firstTile = std::max(0, (visibleLeft - (r.left() + 1)) / tileWidth);
+                const int lastVisibleX = std::min(r.right() - 1, dirty.right());
+
+                p.save();
+                p.setClipRect(r.adjusted(1, 1, -1, -1));
+                p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+                for (int tile = firstTile, x = r.left() + 1 + firstTile * tileWidth;
+                     x <= lastVisibleX; ++tile, x += tileWidth) {
+                    const QRect tileRect(x, stripTop, tileWidth, stripHeight);
+                    p.drawImage(tileRect, visualAsset->thumbnail);
+                    if (tile > 0) {
+                        p.setPen(QPen(QColor(12, 16, 22, 150), 1));
+                        p.drawLine(x, stripTop + 2, x, stripTop + stripHeight - 2);
+                    }
+                }
+                // Give the clip name its own caption band so it stays legible
+                // regardless of the colors in the source thumbnail.
+                const int captionTop = stripTop + stripHeight;
+                thumbnailCaptionTop = captionTop;
+                p.fillRect(QRect(r.left() + 1, captionTop, r.width() - 2,
+                                 std::max(0, r.bottom() - captionTop)),
+                           QColor(10, 16, 24, 190));
+                p.restore();
+            }
+
             // Fade-in / Fade-out
             if (clip.fadeInDuration > 0) {
                 const int fadeInW = std::min(r.width(), timeToPixel(clip.timelineStart + clip.fadeInDuration) - r.left());
@@ -1360,11 +1401,13 @@ void TimelineWidget::paintEvent(QPaintEvent* event) {
             clipFont.setPointSize(8);
             clipFont.setBold(true);
             p.setFont(clipFont);
+            QRect labelRect = r.adjusted(6, 0, -6, 0);
+            if (thumbnailCaptionTop >= 0) labelRect.setTop(thumbnailCaptionTop);
             p.setPen(QColor(0, 0, 0, 160));
-            p.drawText(r.adjusted(7, 1, -5, 1), Qt::AlignVCenter | Qt::AlignLeft,
+            p.drawText(labelRect.adjusted(1, 1, -1, 1), Qt::AlignVCenter | Qt::AlignLeft,
                        p.fontMetrics().elidedText(fullLabel, Qt::ElideRight, r.width() - 12));
             p.setPen(Qt::white);
-            p.drawText(r.adjusted(6, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft,
+            p.drawText(labelRect, Qt::AlignVCenter | Qt::AlignLeft,
                        p.fontMetrics().elidedText(fullLabel, Qt::ElideRight, r.width() - 12));
 
             // Effect badge: a small "Fx N" pill in the top-right corner shows
@@ -2622,6 +2665,10 @@ void TimelineWidget::dropEvent(QDropEvent* event) {
     // vertical content size immediately so every Player stays on its own row.
     emit timelineEdited();
     refresh();
+    // Render the newly dropped clip at its insertion point right away. Without
+    // this seek, the preview can keep showing the previous frame until the
+    // user scrubs or presses Play.
+    emit seekRequested(placedStart);
 
     event->acceptProposedAction();
 }

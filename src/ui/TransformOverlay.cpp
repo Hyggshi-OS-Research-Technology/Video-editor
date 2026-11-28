@@ -23,10 +23,14 @@ TransformOverlay::TransformOverlay(QWidget* parent) : QWidget(parent) {
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
-void TransformOverlay::setSelectedClip(const Transform& transform, int srcW, int srcH) {
+void TransformOverlay::setSelectedClip(const Transform& transform, int srcW, int srcH,
+                                       int canvasW, int canvasH, double viewScale) {
     m_transform = transform;
     m_srcW   = srcW;
     m_srcH   = srcH;
+    m_canvasW = std::max(1, canvasW);
+    m_canvasH = std::max(1, canvasH);
+    m_viewScale = viewScale;
     m_active = (srcW > 0 && srcH > 0);
     if (m_active) {
         if (parentWidget()) {
@@ -38,6 +42,14 @@ void TransformOverlay::setSelectedClip(const Transform& transform, int srcW, int
     } else {
         hide();
     }
+    update();
+}
+
+void TransformOverlay::setView(int canvasW, int canvasH, double viewScale) {
+    m_canvasW = std::max(1, canvasW);
+    m_canvasH = std::max(1, canvasH);
+    m_viewScale = viewScale;
+    computeHandlePoints();
     update();
 }
 
@@ -68,32 +80,38 @@ void TransformOverlay::resizeEvent(QResizeEvent* event) {
 // ── Coordinate mapping ───────────────────────────────────────────────────────
 
 void TransformOverlay::naturalFitPx(double& outW, double& outH) const {
-    if (width() <= 0 || height() <= 0) { outW = outH = 1.0; return; }
-    const double widgetAspect = static_cast<double>(width()) / static_cast<double>(height());
-    const double sourceAspect = (m_srcW > 0 && m_srcH > 0) ? (static_cast<double>(m_srcW) / static_cast<double>(m_srcH)) : widgetAspect;
-    if (sourceAspect > widgetAspect) {
-        outW = width();
-        outH = width() / sourceAspect;
-    } else {
-        outH = height();
-        outW = height() * sourceAspect;
-    }
+    const QRectF canvas = canvasRect();
+    if (canvas.width() <= 0.0 || canvas.height() <= 0.0) { outW = outH = 1.0; return; }
+    const double sw = m_srcW > 0 ? m_srcW : m_canvasW;
+    const double sh = m_srcH > 0 ? m_srcH : m_canvasH;
+    const double scale = std::min(canvas.width() / m_canvasW, canvas.height() / m_canvasH);
+    const double mediaFit = std::min(static_cast<double>(m_canvasW) / sw,
+                                     static_cast<double>(m_canvasH) / sh);
+    outW = sw * mediaFit * scale;
+    outH = sh * mediaFit * scale;
+}
+
+QRectF TransformOverlay::canvasRect() const {
+    if (width() <= 0 || height() <= 0) return {};
+    const double fitScale = std::min(static_cast<double>(width()) / std::max(1, m_canvasW),
+                                     static_cast<double>(height()) / std::max(1, m_canvasH));
+    const double scale = m_viewScale > 0.0 ? m_viewScale : fitScale;
+    const double w = m_canvasW * scale;
+    const double h = m_canvasH * scale;
+    return QRectF((width() - w) / 2.0, (height() - h) / 2.0, w, h);
 }
 
 QPointF TransformOverlay::toWidget(double nx, double ny) const {
-    const double cx = width()  / 2.0;
-    const double cy = height() / 2.0;
-    const double ux = width()  / 2.0;
-    const double uy = height() / 2.0;
-    return { cx + nx * ux, cy + ny * uy };
+    const QRectF canvas = canvasRect();
+    return { canvas.center().x() + nx * canvas.width() / 2.0,
+             canvas.center().y() + ny * canvas.height() / 2.0 };
 }
 
 QPointF TransformOverlay::fromWidget(QPointF wp) const {
-    const double cx = width()  / 2.0;
-    const double cy = height() / 2.0;
-    const double ux = width()  / 2.0;
-    const double uy = height() / 2.0;
-    return { (wp.x() - cx) / ux, (wp.y() - cy) / uy };
+    const QRectF canvas = canvasRect();
+    if (canvas.width() <= 0.0 || canvas.height() <= 0.0) return {};
+    return { (wp.x() - canvas.center().x()) / (canvas.width() / 2.0),
+             (wp.y() - canvas.center().y()) / (canvas.height() / 2.0) };
 }
 
 QPointF TransformOverlay::cornerWidget(double nx, double ny) const {
@@ -102,8 +120,9 @@ QPointF TransformOverlay::cornerWidget(double nx, double ny) const {
     double fw, fh;
     naturalFitPx(fw, fh);
 
-    const double cx = (width()  / 2.0) + m_transform.x * (width()  / 2.0);
-    const double cy = (height() / 2.0) + m_transform.y * (height() / 2.0);
+    const QRectF canvas = canvasRect();
+    const double cx = canvas.center().x() + m_transform.x * (canvas.width() / 2.0);
+    const double cy = canvas.center().y() + m_transform.y * (canvas.height() / 2.0);
 
     const double halfW_px = (fw / 2.0) * m_transform.scaleX;
     const double halfH_px = (fh / 2.0) * m_transform.scaleY;
@@ -124,8 +143,9 @@ void TransformOverlay::computeHandlePoints() {
         setGeometry(0, 0, parentWidget()->width(), parentWidget()->height());
     }
 
-    m_centre = QPointF((width()  / 2.0) + m_transform.x * (width()  / 2.0),
-                       (height() / 2.0) + m_transform.y * (height() / 2.0));
+    const QRectF canvas = canvasRect();
+    m_centre = QPointF(canvas.center().x() + m_transform.x * (canvas.width() / 2.0),
+                       canvas.center().y() + m_transform.y * (canvas.height() / 2.0));
     m_anchor = m_centre;
 
     m_corners[0] = cornerWidget(-1, -1);  // NW (left, top)
@@ -215,8 +235,9 @@ void TransformOverlay::applyDrag(QPointF currentPos, Qt::KeyboardModifiers mods)
 
     case HitZone::Inside: {
         // Move: convert pixel delta to normalised half-frame units.
-        t.x = m_startTransform.x + delta.x() / (width()  / 2.0);
-        t.y = m_startTransform.y + delta.y() / (height() / 2.0);
+        const QRectF canvas = canvasRect();
+        t.x = m_startTransform.x + delta.x() / std::max(1.0, canvas.width() / 2.0);
+        t.y = m_startTransform.y + delta.y() / std::max(1.0, canvas.height() / 2.0);
         break;
     }
 

@@ -1,4 +1,5 @@
 #include "SourcePreviewDialog.h"
+#include "../i18n/LanguageManager.h"
 #include "../playback/MpvPlayer.h"
 #include "../render/MpvVideoWidget.h"
 #include "../core/TimeTypes.h"

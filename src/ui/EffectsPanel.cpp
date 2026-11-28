@@ -84,6 +84,7 @@ EffectsPanel::EffectsPanel(QWidget* parent) : QWidget(parent) {
 
     // ── 1. Left Pane: Filters List ───────────────────────────────────────────
     auto* leftWidget = new QWidget(splitter);
+    leftWidget->setMinimumWidth(118);
     auto* leftLayout = new QVBoxLayout(leftWidget);
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(4);
@@ -136,6 +137,7 @@ EffectsPanel::EffectsPanel(QWidget* parent) : QWidget(parent) {
 
     // ── 2. Right Pane: Stacked Editor ────────────────────────────────────────
     m_editorStack = new QStackedWidget(splitter);
+    m_editorStack->setMinimumWidth(230);
 
     // Page 0: Empty Placeholder
     m_noSelectionLabel = new QLabel(LTR("effects.noSelection"), m_editorStack);
@@ -160,6 +162,7 @@ EffectsPanel::EffectsPanel(QWidget* parent) : QWidget(parent) {
 
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 3);
+    splitter->setSizes({130, 320});
     mainLayout->addWidget(splitter);
 
     retranslateUi();

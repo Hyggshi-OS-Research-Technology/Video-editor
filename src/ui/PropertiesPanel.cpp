@@ -62,7 +62,9 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     outer->setSpacing(0);
 
     m_tabs = new QTabWidget(this);
+    m_tabs->setObjectName(QStringLiteral("inspectorTabs"));
     m_tabs->setDocumentMode(true);
+    m_tabs->setUsesScrollButtons(true);
     outer->addWidget(m_tabs);
 
     // --- Media info tab (read-only file properties). ---

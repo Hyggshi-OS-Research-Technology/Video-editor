@@ -3,6 +3,8 @@
 #include <QSettings>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QFrame>
+#include <QScrollArea>
 
 namespace hc {
 
@@ -66,6 +68,9 @@ ThreeWayColorGradeWidget::ThreeWayColorGradeWidget(QWidget* parent) : QWidget(pa
     mainLayout->setSpacing(8);
 
     // ── Top Bar: Preset Selector + Save + Delete + Reset All ─────────────────
+    auto* controlsLayout = new QVBoxLayout();
+    controlsLayout->setSpacing(6);
+
     auto* topBar = new QHBoxLayout();
     topBar->setSpacing(6);
 
@@ -76,42 +81,63 @@ ThreeWayColorGradeWidget::ThreeWayColorGradeWidget(QWidget* parent) : QWidget(pa
     m_presetCombo = new QComboBox(this);
     m_presetCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     topBar->addWidget(m_presetCombo, 1);
+    controlsLayout->addLayout(topBar);
 
+    auto* presetActions = new QHBoxLayout();
+    presetActions->setSpacing(6);
     m_saveBtn = new QPushButton(LTR("effects.savePreset"), this);
     m_saveBtn->setStyleSheet("background-color: #3b3b44; color: white; padding: 3px 8px; border-radius: 0px;");
     connect(m_saveBtn, &QPushButton::clicked, this, &ThreeWayColorGradeWidget::onSavePreset);
-    topBar->addWidget(m_saveBtn);
+    presetActions->addWidget(m_saveBtn);
 
     m_deleteBtn = new QPushButton(LTR("effects.deletePreset"), this);
     m_deleteBtn->setStyleSheet("background-color: #4a2a2a; color: white; padding: 3px 8px; border-radius: 0px;");
     connect(m_deleteBtn, &QPushButton::clicked, this, &ThreeWayColorGradeWidget::onDeletePreset);
-    topBar->addWidget(m_deleteBtn);
+    presetActions->addWidget(m_deleteBtn);
 
     m_resetBtn = new QPushButton(LTR("effects.resetAll"), this);
     m_resetBtn->setStyleSheet("background-color: #2b3b55; color: white; padding: 3px 8px; border-radius: 0px; font-weight: bold;");
     connect(m_resetBtn, &QPushButton::clicked, this, &ThreeWayColorGradeWidget::resetAll);
-    topBar->addWidget(m_resetBtn);
+    presetActions->addWidget(m_resetBtn);
 
-    mainLayout->addLayout(topBar);
+    controlsLayout->addLayout(presetActions);
+    mainLayout->addLayout(controlsLayout);
 
-    // ── Center: 3 Color Wheels (Shadows / Midtones / Highlights) ─────────────
-    auto* wheelsLayout = new QHBoxLayout();
+    // The inspector editor is intentionally narrow beside the effect list.
+    // Stack the wheels so all three controls remain fully visible and usable.
+    auto* wheelsScroll = new QScrollArea(this);
+    wheelsScroll->setWidgetResizable(true);
+    wheelsScroll->setFrameShape(QFrame::NoFrame);
+    wheelsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* wheelsContent = new QWidget(wheelsScroll);
+    auto* wheelsLayout = new QVBoxLayout(wheelsContent);
     wheelsLayout->setContentsMargins(0, 4, 0, 4);
-    wheelsLayout->setSpacing(8);
+    wheelsLayout->setSpacing(10);
 
-    m_liftWheel = new ColorWheelWidget(LTR("colorgrade.shadows"), this);
-    m_gammaWheel = new ColorWheelWidget(LTR("colorgrade.midtones"), this);
-    m_gainWheel = new ColorWheelWidget(LTR("colorgrade.highlights"), this);
+    auto makeWheelCard = [this, wheelsLayout](const QString& title, ColorWheelWidget** wheelOut) {
+        auto* card = new QFrame(this);
+        card->setObjectName(QStringLiteral("colorWheelCard"));
+        card->setFrameShape(QFrame::StyledPanel);
+        auto* cardLayout = new QVBoxLayout(card);
+        cardLayout->setContentsMargins(6, 4, 6, 4);
+        cardLayout->setSpacing(0);
+        *wheelOut = new ColorWheelWidget(title, card);
+        (*wheelOut)->setMinimumHeight(190);
+        cardLayout->addWidget(*wheelOut);
+        wheelsLayout->addWidget(card);
+    };
+
+    makeWheelCard(LTR("colorgrade.shadows"), &m_liftWheel);
+    makeWheelCard(LTR("colorgrade.midtones"), &m_gammaWheel);
+    makeWheelCard(LTR("colorgrade.highlights"), &m_gainWheel);
 
     connect(m_liftWheel, &ColorWheelWidget::valueChanged, this, &ThreeWayColorGradeWidget::onWheelChanged);
     connect(m_gammaWheel, &ColorWheelWidget::valueChanged, this, &ThreeWayColorGradeWidget::onWheelChanged);
     connect(m_gainWheel, &ColorWheelWidget::valueChanged, this, &ThreeWayColorGradeWidget::onWheelChanged);
 
-    wheelsLayout->addWidget(m_liftWheel);
-    wheelsLayout->addWidget(m_gammaWheel);
-    wheelsLayout->addWidget(m_gainWheel);
-
-    mainLayout->addLayout(wheelsLayout);
+    wheelsLayout->addStretch(1);
+    wheelsScroll->setWidget(wheelsContent);
+    mainLayout->addWidget(wheelsScroll, 1);
 
     populatePresets();
     connect(m_presetCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),

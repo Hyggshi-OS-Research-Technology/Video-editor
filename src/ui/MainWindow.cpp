@@ -514,31 +514,55 @@ void MainWindow::buildToolbar() {
     }
     m_mainToolbar->clear();
     m_mainToolbar->setIconSize(QSize(16, 16));
-    m_mainToolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    m_mainToolbar->setMinimumHeight(40);
-    m_mainToolbar->setMaximumHeight(44);
+    m_mainToolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_mainToolbar->setMinimumHeight(50);
+    m_mainToolbar->setMaximumHeight(54);
+
+    auto* brand = new QLabel(QStringLiteral("HC  HyggshiCut"), this);
+    brand->setObjectName(QStringLiteral("appBrand"));
+    brand->setMargin(8);
+    m_mainToolbar->addWidget(brand);
+    m_mainToolbar->addSeparator();
 
     const bool wasCutChecked = m_cutToolAction ? m_cutToolAction->isChecked() : false;
 
-    m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_DialogSaveButton),
-                             LTR("toolbar.save"), this, [this]() { onSaveProject(); });
-    m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_DialogApplyButton),
-                             LTR("toolbar.export"), this, &MainWindow::onExport);
-    m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_FileDialogNewFolder),
-                             LTR("toolbar.import"), this, &MainWindow::onImportRequested);
+    QAction* saveAction = m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_DialogSaveButton),
+                                                   LTR("toolbar.save"), this, [this]() { onSaveProject(); });
+    saveAction->setToolTip(LTR("toolbar.save"));
+    QAction* importAction = m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_FileDialogNewFolder),
+                                                     LTR("toolbar.import"), this, &MainWindow::onImportRequested);
+    importAction->setToolTip(LTR("toolbar.import"));
+    m_mainToolbar->addSeparator();
+
+    if (m_undoAction) {
+        m_undoAction->setIcon(style()->standardIcon(QStyle::SP_ArrowBack));
+        m_mainToolbar->addAction(m_undoAction);
+    }
+    if (m_redoAction) {
+        m_redoAction->setIcon(style()->standardIcon(QStyle::SP_ArrowForward));
+        m_mainToolbar->addAction(m_redoAction);
+    }
     m_mainToolbar->addSeparator();
 
     m_cutToolAction = new QAction(LTR("menu.edit.cutTool"), this);
     m_cutToolAction->setText(LTR("menu.edit.cutTool"));
+    m_cutToolAction->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    m_cutToolAction->setToolTip(LTR("menu.edit.cutTool"));
     m_cutToolAction->setCheckable(true);
     m_cutToolAction->setChecked(wasCutChecked);
     connect(m_cutToolAction, &QAction::toggled, this, &MainWindow::onToggleCutTool);
     m_mainToolbar->addAction(m_cutToolAction);
 
     m_mainToolbar->addSeparator();
-    m_mainToolbar->addAction(LTR("menu.edit.splitAtPlayhead"), this, &MainWindow::onSplitAtPlayhead);
-    m_mainToolbar->addAction(LTR("menu.edit.deleteClip"), this, &MainWindow::onDeleteSelectedClip);
-    m_mainToolbar->addAction(LTR("menu.edit.deleteTrack"), this, &MainWindow::onDeleteSelectedTrack);
+    auto* splitAction = m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_MediaSeekForward),
+                                                 LTR("menu.edit.splitAtPlayhead"), this, &MainWindow::onSplitAtPlayhead);
+    splitAction->setToolTip(LTR("menu.edit.splitAtPlayhead"));
+    auto* deleteClipAction = m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_TrashIcon),
+                                                       LTR("menu.edit.deleteClip"), this, &MainWindow::onDeleteSelectedClip);
+    deleteClipAction->setToolTip(LTR("menu.edit.deleteClip"));
+    auto* deleteTrackAction = m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_DialogDiscardButton),
+                                                        LTR("menu.edit.deleteTrack"), this, &MainWindow::onDeleteSelectedTrack);
+    deleteTrackAction->setToolTip(LTR("menu.edit.deleteTrack"));
     m_mainToolbar->addSeparator();
     auto* addLayerBtn = new QToolButton(this);
     addLayerBtn->setText("+ " + LTR("menu.track"));
@@ -546,9 +570,27 @@ void MainWindow::buildToolbar() {
     addLayerBtn->setMenu(buildAddLayerMenu());
     m_mainToolbar->addWidget(addLayerBtn);
     m_mainToolbar->addSeparator();
-    m_mainToolbar->addAction(LTR("menu.view.zoomin"), this, &MainWindow::onZoomIn);
-    m_mainToolbar->addAction(LTR("menu.view.zoomout"), this, &MainWindow::onZoomOut);
-    m_mainToolbar->addAction(LTR("menu.view.zoomfit"), this, &MainWindow::onZoomToFit);
+    auto* zoomInAction = m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_ArrowUp),
+                                                  LTR("menu.view.zoomin"), this, &MainWindow::onZoomIn);
+    zoomInAction->setToolTip(LTR("menu.view.zoomin"));
+    auto* zoomOutAction = m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_ArrowDown),
+                                                   LTR("menu.view.zoomout"), this, &MainWindow::onZoomOut);
+    zoomOutAction->setToolTip(LTR("menu.view.zoomout"));
+    auto* zoomFitAction = m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_DesktopIcon),
+                                                   LTR("menu.view.zoomfit"), this, &MainWindow::onZoomToFit);
+    zoomFitAction->setToolTip(LTR("menu.view.zoomfit"));
+    m_mainToolbar->addSeparator();
+    auto* spacer = new QWidget(this);
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    m_mainToolbar->addWidget(spacer);
+    QAction* exportAction = m_mainToolbar->addAction(style()->standardIcon(QStyle::SP_DialogApplyButton),
+                                                      LTR("toolbar.export"), this, &MainWindow::onExport);
+    if (QWidget* exportButton = m_mainToolbar->widgetForAction(exportAction)) {
+        exportButton->setProperty("accentAction", true);
+        if (auto* toolButton = qobject_cast<QToolButton*>(exportButton)) {
+            toolButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        }
+    }
 }
 
 QMenu* MainWindow::buildAddLayerMenu() {
@@ -578,6 +620,7 @@ void MainWindow::ensureDocks() {
 
     m_mediaDock = new QDockWidget(LTR("dock.mediaPool"), this);
     m_mediaDock->setObjectName("MediaPoolDock");
+    m_mediaDock->setMinimumWidth(320);
     m_mediaDock->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
     addDockWidget(Qt::LeftDockWidgetArea, m_mediaDock);
 
@@ -591,6 +634,7 @@ void MainWindow::ensureDocks() {
     // info page, replacing the four previously tabified docks.
     m_propertiesDock = new QDockWidget(LTR("dock.properties"), this);
     m_propertiesDock->setObjectName("PropertiesDock");
+    m_propertiesDock->setMinimumWidth(330);
     m_propertiesDock->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
     addDockWidget(Qt::RightDockWidgetArea, m_propertiesDock);
 }
@@ -607,6 +651,11 @@ void MainWindow::rebuildProjectDependentUi() {
         m_playback->pause();
         m_playback.reset();
     }
+
+    // PreviewWidget is session-owned and survives New/Open. Clear its visual
+    // selection before rebinding the timeline, or the previous project's
+    // transform box can remain over an empty project with no selected clip.
+    if (m_preview) m_preview->clearTransformOverlay();
 
     // Selection IDs belong to the old project and must never leak into a
     // newly opened project.
@@ -655,6 +704,7 @@ void MainWindow::rebuildProjectDependentUi() {
     m_playback = std::make_unique<PlaybackController>(m_project.get(), m_preview->glWidget(),
                                                         m_proxyManager.get(), this);
     m_playback->setUseProxy(m_useProxyAction ? m_useProxyAction->isChecked() : true);
+    m_preview->setCanvasSize(m_project->timeline().videoWidth, m_project->timeline().videoHeight);
 
     connect(m_mediaPool, &MediaPoolWidget::importRequested, this, &MainWindow::onImportRequested);
     connect(m_mediaPool, &MediaPoolWidget::recordScreenRequested, this, &MainWindow::onScreenRecord);
@@ -733,8 +783,8 @@ void MainWindow::rebuildProjectDependentUi() {
     });
 
     // Proportional initial sizing for docks
-    resizeDocks({m_mediaDock, m_propertiesDock}, {250, 310}, Qt::Horizontal);
-    const int initTimelineH = std::clamp(height() * 35 / 100, 240, 420);
+    resizeDocks({m_mediaDock, m_propertiesDock}, {350, 370}, Qt::Horizontal);
+    const int initTimelineH = std::clamp(height() * 28 / 100, 220, 340);
     resizeDocks({m_timelineDock}, {initTimelineH}, Qt::Vertical);
 
     m_modified = false;
@@ -768,11 +818,11 @@ void MainWindow::showEvent(QShowEvent* event) {
 
         QTimer::singleShot(50, this, [this]() {
             if (m_timelineDock) {
-                const int timelineH = std::clamp(height() * 35 / 100, 240, 450);
+                const int timelineH = std::clamp(height() * 28 / 100, 220, 340);
                 resizeDocks({m_timelineDock}, {timelineH}, Qt::Vertical);
             }
             if (m_mediaDock && m_propertiesDock) {
-                resizeDocks({m_mediaDock, m_propertiesDock}, {250, 310}, Qt::Horizontal);
+                resizeDocks({m_mediaDock, m_propertiesDock}, {350, 370}, Qt::Horizontal);
             }
         });
     }
@@ -782,7 +832,7 @@ void MainWindow::resizeEvent(QResizeEvent* event) {
     QMainWindow::resizeEvent(event);
     if (m_timelineDock && isVisible()) {
         if (m_timelineDock->height() < 150) {
-            const int timelineH = std::clamp(height() * 35 / 100, 220, 450);
+            const int timelineH = std::clamp(height() * 28 / 100, 220, 340);
             resizeDocks({m_timelineDock}, {timelineH}, Qt::Vertical);
         }
     }
@@ -945,6 +995,7 @@ void MainWindow::onProjectSettings() {
         m_project->timeline().videoWidth = dlg.videoWidth();
         m_project->timeline().videoHeight = dlg.videoHeight();
         m_project->timeline().frameRate = dlg.frameRate();
+        m_preview->setCanvasSize(dlg.videoWidth(), dlg.videoHeight());
         m_modified = true;
         updateWindowTitle();
         if (m_playback) m_playback->seek(m_playback->currentTime());
@@ -1500,7 +1551,9 @@ void MainWindow::onTimelineSelectionChanged(QString clipId, QString trackId) {
                 srcH = m_project->timeline().videoHeight > 0 ? m_project->timeline().videoHeight : 1080;
             }
             Transform tf = clip->transformAt(m_playback ? m_playback->currentTime() : 0);
-            m_preview->setSelectedTransform(tf, srcW, srcH);
+            m_preview->setSelectedTransform(tf, srcW, srcH,
+                                            m_project->timeline().videoWidth,
+                                            m_project->timeline().videoHeight);
         } else {
             m_preview->clearTransformOverlay();
         }
@@ -1590,7 +1643,7 @@ void MainWindow::onTextEdited() {
             int canvasW = m_project->timeline().videoWidth > 0 ? m_project->timeline().videoWidth : 1920;
             int canvasH = m_project->timeline().videoHeight > 0 ? m_project->timeline().videoHeight : 1080;
             Transform tf = clip->transformAt(m_playback ? m_playback->currentTime() : 0);
-            m_preview->setSelectedTransform(tf, canvasW, canvasH);
+            m_preview->setSelectedTransform(tf, canvasW, canvasH, canvasW, canvasH);
         }
     }
     updateWindowTitle();
@@ -1859,9 +1912,9 @@ void MainWindow::resetDockLayout() {
     m_propertiesDock->show();
     m_propertiesDock->raise();
 
-    const int timelineH = std::clamp(height() * 35 / 100, 240, 450);
+    const int timelineH = std::clamp(height() * 28 / 100, 220, 340);
     resizeDocks({m_timelineDock}, {timelineH}, Qt::Vertical);
-    resizeDocks({m_mediaDock, m_propertiesDock}, {250, 310}, Qt::Horizontal);
+    resizeDocks({m_mediaDock, m_propertiesDock}, {350, 370}, Qt::Horizontal);
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
